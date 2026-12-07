@@ -12,27 +12,30 @@
   <!-- Application Header -->
   <header class="app-header">
     <div class="logo-area">
+      <button class="btn btn-icon mobile-menu-btn" id="mobileMenuBtn" title="Toggle Sidebar">☰</button>
       <div class="logo-icon">r/</div>
       <span>Reddit JSONL Viewer</span>
     </div>
 
     <div class="header-search">
       <span class="search-icon">🔍</span>
-      <input type="text" id="searchInput" placeholder="Search title, comment body, author, subreddit..." autocomplete="off">
+      <input type="text" id="searchInput" placeholder="Search title, comment body, author, subreddit... (Press /)" autocomplete="off">
     </div>
 
     <!-- View Mode Switcher -->
     <div class="view-tabs">
-      <button class="view-tab active" data-view="threaded" title="Posts with threaded nested comments">💬 Threaded</button>
-      <button class="view-tab" data-view="posts" title="Posts feed only">📄 Posts</button>
-      <button class="view-tab" data-view="comments" title="All comments feed">💭 Comments</button>
-      <button class="view-tab" data-view="analytics" title="Subreddit & Karma analytics">📊 Analytics</button>
+      <button class="view-tab active" data-view="threaded" title="Posts with threaded nested comments (1)">💬 Threaded</button>
+      <button class="view-tab" data-view="posts" title="Posts feed only (2)">📄 Posts</button>
+      <button class="view-tab" data-view="comments" title="All comments feed (3)">💭 Comments</button>
+      <button class="view-tab" data-view="analytics" title="Subreddit & Karma analytics (4)">📊 Analytics</button>
     </div>
 
     <div class="header-actions">
+      <button class="btn btn-sm" id="openPasteBtn" title="Paste raw JSON or JSONL text">📋 Paste</button>
       <button class="btn btn-sm" id="exportJsonBtn" title="Export filtered records as JSON">Export JSON</button>
       <button class="btn btn-sm" id="exportCsvBtn" title="Export filtered records as CSV">Export CSV</button>
       <button class="btn btn-icon" id="openSettingsBtn" title="Customization & Appearance">⚙️ Settings</button>
+      <button class="btn btn-icon" id="openDisclaimerBtn" title="Intended Use & Legal Disclaimer">⚖️</button>
     </div>
   </header>
 
@@ -40,15 +43,19 @@
   <div class="app-container">
     
     <!-- Left Sidebar: Controls & Filters -->
-    <aside class="app-sidebar">
+    <aside class="app-sidebar" id="appSidebar">
       
       <!-- Dropzone for new files -->
       <div class="sidebar-section">
         <div class="dropzone" id="dropzone">
           <div class="dropzone-icon">📥</div>
-          <div style="font-weight:600;font-size:13px;margin-bottom:2px;">Drop Reddit JSONL Here</div>
-          <div class="dropzone-text">Supports .jsonl, .ndjson, and .json dumps (Posts &amp; Comments)</div>
-          <input type="file" id="fileInput" multiple accept=".jsonl,.ndjson,.json" style="display:none;">
+          <div style="font-weight:600;font-size:13px;margin-bottom:2px;">Drop Reddit JSONL / JSON Here</div>
+          <div class="dropzone-text">Click or drag .jsonl, .ndjson, or .json files</div>
+          <input type="file" id="fileInput" multiple accept=".jsonl,.ndjson,.json,.txt" style="display:none;">
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn btn-sm" style="flex:1;justify-content:center;" id="sidebarPasteBtn">📋 Paste Text</button>
+          <button class="btn btn-sm" style="flex:1;justify-content:center;" id="sidebarFetchBtn">🌐 Live Reddit</button>
         </div>
       </div>
 
@@ -80,7 +87,10 @@
 
       <!-- Filter Controls -->
       <div class="sidebar-section">
-        <div class="sidebar-title">Filters &amp; Sorting</div>
+        <div class="sidebar-title">
+          <span>Filters &amp; Sorting</span>
+          <button class="btn btn-sm" onclick="resetFilters()" style="padding:1px 6px;font-size:10.5px;" title="Reset all filters">Reset</button>
+        </div>
 
         <div class="filter-group">
           <label class="filter-label" for="sortSelect">Sort By</label>
@@ -97,6 +107,13 @@
           <label class="filter-label" for="subredditSelect">Filter Subreddit</label>
           <select class="input-control" id="subredditSelect">
             <option value="all">All Subreddits</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label" for="authorSelect">Filter Author</label>
+          <select class="input-control" id="authorSelect">
+            <option value="all">All Authors</option>
           </select>
         </div>
 
@@ -133,6 +150,12 @@
         <div class="chip-cloud" id="subredditChipCloud"></div>
       </div>
 
+      <!-- Sidebar Disclaimer Notice -->
+      <div class="sidebar-disclaimer">
+        <div>100% client-side &amp; offline. Data stays in your browser.</div>
+        <a href="#" id="sidebarDisclaimerLink">⚖️ Intended Use &amp; Legal Disclaimer</a>
+      </div>
+
     </aside>
 
     <!-- Main Feed Area -->
@@ -142,10 +165,119 @@
 
   </div>
 
+  <!-- Back to Top Button -->
+  <button class="btn btn-primary back-to-top-btn" id="backToTopBtn" title="Scroll back to top">↑ Top</button>
+
+  <!-- Global Window Drop Overlay -->
+  <div class="global-drop-overlay" id="globalDropOverlay">
+    <div class="global-drop-box">
+      <div style="font-size:48px;margin-bottom:10px;">📥</div>
+      <h2 style="margin-bottom:6px;">Drop Reddit JSON / JSONL Files</h2>
+      <p style="color:var(--text-secondary);font-size:13.5px;">Release to parse posts, comments, and media trees locally in your browser</p>
+    </div>
+  </div>
+
   <!-- Lightbox Modal for Images -->
   <div class="lightbox-modal" id="lightboxModal">
     <button class="lightbox-close" title="Close">✕</button>
     <img src="" class="lightbox-content" id="lightboxImg" alt="Enlarged media">
+  </div>
+
+  <!-- Paste JSON/JSONL Modal -->
+  <div class="modal-overlay" id="pasteModal">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 style="font-size:16px;font-weight:700;">Paste Reddit JSONL / JSON Data</h3>
+        <button class="btn btn-sm btn-icon" onclick="closeModal('pasteModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12.5px;color:var(--text-secondary);">
+          Paste newline-delimited JSON objects (<code>.jsonl</code>), a JSON array, or a Reddit API <code>Listing</code> JSON payload below.
+        </p>
+        <textarea class="paste-textarea" id="pasteTextarea" placeholder='{"id":"abc","title":"Example post",...}&#10;{"id":"def","body":"Example comment","link_id":"t3_abc","parent_id":"t3_abc",...}'></textarea>
+        <label class="checkbox-row">
+          <input type="checkbox" id="pasteAppendCheck" checked>
+          <span>Merge with currently loaded data (uncheck to replace)</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModal('pasteModal')">Cancel</button>
+        <button class="btn btn-primary" id="loadPastedBtn">Load Into Viewer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Live Reddit Fetch Modal -->
+  <div class="modal-overlay" id="fetchModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 style="font-size:16px;font-weight:700;">🌐 Fetch Public Reddit Thread / Subreddit</h3>
+        <button class="btn btn-sm btn-icon" onclick="closeModal('fetchModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+          Enter any public subreddit (e.g. <code>r/technology</code>), user (e.g. <code>u/username</code>), or Reddit post URL to load its public <code>.json</code> feed directly in your browser.
+        </p>
+        <div class="filter-group">
+          <label class="filter-label" for="liveFetchInput">Subreddit, User, or Reddit Thread URL</label>
+          <input type="text" class="input-control" id="liveFetchInput" placeholder="e.g. r/AskReddit or https://www.reddit.com/r/...">
+        </div>
+        <div id="liveFetchStatus" style="font-size:12px;color:var(--text-muted);"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModal('fetchModal')">Cancel</button>
+        <button class="btn btn-primary" id="executeLiveFetchBtn">Fetch Live Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JSON Inspector Modal -->
+  <div class="modal-overlay" id="jsonInspectorModal">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 style="font-size:16px;font-weight:700;" id="jsonInspectorTitle">Inspect Raw JSON</h3>
+        <button class="btn btn-sm btn-icon" onclick="closeModal('jsonInspectorModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <pre class="json-viewer-pre" id="jsonInspectorPre"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" id="copyInspectedJsonBtn">📋 Copy JSON</button>
+        <button class="btn btn-primary" onclick="closeModal('jsonInspectorModal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Disclaimer & Legal Modal -->
+  <div class="modal-overlay" id="disclaimerModal">
+    <div class="modal-box modal-lg">
+      <div class="modal-header">
+        <h3 style="font-size:16px;font-weight:700;">⚖️ Disclaimer, Intended Use &amp; Legal Notice</h3>
+        <button class="btn btn-sm btn-icon" onclick="closeModal('disclaimerModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="legal-notice-box">
+          <div>
+            <h4>Intended Use</h4>
+            <p>This software is intended solely as a <strong>local, offline utility</strong> for reading, organizing, archiving, and visualizing Reddit data exports (<code>.jsonl</code>, <code>.ndjson</code>, <code>.json</code>) that you own, have exported from your own account, or have lawfully obtained from publicly available archives for legitimate personal, educational, or research purposes.</p>
+          </div>
+          <div>
+            <h4>Legal Compliance &amp; Prohibited Conduct</h4>
+            <ul>
+              <li><strong>No Unlawful or Criminal Use:</strong> This tool must <strong>not</strong> be used for any unlawful purpose or criminal offence, including unauthorized scraping or circumvention of access controls, harassment, stalking, cyberbullying, intimidation, doxxing, defamation, identity theft, fraud, or violation of data protection and privacy laws.</li>
+              <li><strong>User Responsibility:</strong> You are solely responsible for how you obtain, store, process, and use any dataset loaded into this viewer, and for complying with all applicable local, state, national, and international laws as well as Reddit's Terms of Service.</li>
+            </ul>
+          </div>
+          <div>
+            <h4>No Warranty &amp; Limitation of Liability</h4>
+            <p>This software is provided <strong>"AS IS"</strong>, without warranty of any kind, express or implied. All file parsing runs locally in your browser; nothing is transmitted to or stored on any third-party server by this viewer.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="closeModal('disclaimerModal')">I Understand</button>
+      </div>
+    </div>
   </div>
 
   <!-- Settings / Customizations Modal -->

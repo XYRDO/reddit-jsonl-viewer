@@ -1,6 +1,6 @@
 /**
  * Generalized Reddit JSONL Reader & Viewer
- * Standalone, zero-dependency, free and customizable.
+ * Standalone, zero-dependency, client-side, free and customizable.
  */
 
 // Application State
@@ -10,11 +10,13 @@ const state = {
   activeView: 'threaded', // 'threaded', 'posts', 'comments', 'analytics'
   searchQuery: '',
   selectedSubreddit: 'all',
+  selectedAuthor: 'all',
   selectedFlair: 'all',
   minScore: -9999,
   filterOnlyMedia: false,
   filterOnlyOp: false,
   sortBy: 'date-desc', // 'date-desc', 'date-asc', 'score-desc', 'score-asc', 'comments-desc'
+  inspectedJsonString: '',
   prefs: {
     theme: 'dark',
     accent: '#ff4500',
@@ -41,9 +43,12 @@ function initApp() {
 function cacheDomElements() {
   el.body = document.body;
   el.appMain = document.getElementById('appMain');
+  el.appSidebar = document.getElementById('appSidebar');
+  el.mobileMenuBtn = document.getElementById('mobileMenuBtn');
   el.searchInput = document.getElementById('searchInput');
   el.viewTabs = document.querySelectorAll('.view-tab');
   el.subredditSelect = document.getElementById('subredditSelect');
+  el.authorSelect = document.getElementById('authorSelect');
   el.flairSelect = document.getElementById('flairSelect');
   el.sortSelect = document.getElementById('sortSelect');
   el.minScoreInput = document.getElementById('minScoreInput');
@@ -53,9 +58,11 @@ function cacheDomElements() {
   el.chipCloud = document.getElementById('subredditChipCloud');
   el.dropzone = document.getElementById('dropzone');
   el.fileInput = document.getElementById('fileInput');
+  el.globalDropOverlay = document.getElementById('globalDropOverlay');
   el.settingsModal = document.getElementById('settingsModal');
   el.lightboxModal = document.getElementById('lightboxModal');
   el.lightboxImg = document.getElementById('lightboxImg');
+  el.backToTopBtn = document.getElementById('backToTopBtn');
 
   // Stats elements
   el.statTotalPosts = document.getElementById('statTotalPosts');
@@ -65,6 +72,13 @@ function cacheDomElements() {
 }
 
 function bindEvents() {
+  // Mobile Sidebar Toggle
+  if (el.mobileMenuBtn && el.appSidebar) {
+    el.mobileMenuBtn.addEventListener('click', () => {
+      el.appSidebar.classList.toggle('mobile-open');
+    });
+  }
+
   // Search
   el.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value.trim().toLowerCase();
@@ -73,12 +87,7 @@ function bindEvents() {
 
   // View Switcher
   el.viewTabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      el.viewTabs.forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      state.activeView = tab.dataset.view;
-      render();
-    });
+    tab.addEventListener('click', () => switchView(tab.dataset.view));
   });
 
   // Filters & Sorting
@@ -87,6 +96,13 @@ function bindEvents() {
     updateSubredditChips();
     render();
   });
+
+  if (el.authorSelect) {
+    el.authorSelect.addEventListener('change', (e) => {
+      state.selectedAuthor = e.target.value;
+      render();
+    });
+  }
 
   el.flairSelect.addEventListener('change', (e) => {
     state.selectedFlair = e.target.value;
@@ -114,7 +130,7 @@ function bindEvents() {
     render();
   });
 
-  // File Upload Drag & Drop
+  // File Upload Drag & Drop (Sidebar)
   el.dropzone.addEventListener('click', () => el.fileInput.click());
   el.fileInput.addEventListener('change', handleFileSelect);
 
@@ -133,8 +149,31 @@ function bindEvents() {
   });
 
   el.dropzone.addEventListener('drop', (e) => {
+    e.stopPropagation();
     const files = e.dataTransfer.files;
     if (files.length) processFiles(files);
+  });
+
+  // Global Window Drag & Drop
+  let dragCounter = 0;
+  window.addEventListener('dragenter', (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
+      dragCounter++;
+      el.globalDropOverlay.classList.add('active');
+    }
+  });
+  window.addEventListener('dragleave', () => {
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) el.globalDropOverlay.classList.remove('active');
+  });
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    el.globalDropOverlay.classList.remove('active');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      processFiles(e.dataTransfer.files);
+    }
   });
 
   // Lightbox Close
@@ -143,30 +182,57 @@ function bindEvents() {
   });
 
   // Settings Modal
-  document.getElementById('openSettingsBtn').addEventListener('click', () => {
-    el.settingsModal.classList.add('active');
+  document.getElementById('openSettingsBtn').addEventListener('click', () => openModal('settingsModal'));
+  document.getElementById('closeSettingsBtn').addEventListener('click', () => closeModal('settingsModal'));
+
+  // Paste Modal
+  document.getElementById('openPasteBtn').addEventListener('click', () => openModal('pasteModal'));
+  document.getElementById('sidebarPasteBtn').addEventListener('click', () => openModal('pasteModal'));
+  document.getElementById('loadPastedBtn').addEventListener('click', handlePasteLoad);
+
+  // Live Fetch Modal
+  document.getElementById('sidebarFetchBtn').addEventListener('click', () => openModal('fetchModal'));
+  document.getElementById('executeLiveFetchBtn').addEventListener('click', () => {
+    const target = document.getElementById('liveFetchInput').value.trim();
+    fetchLiveRedditData(target, document.getElementById('liveFetchStatus'));
   });
-  document.getElementById('closeSettingsBtn').addEventListener('click', () => {
-    el.settingsModal.classList.remove('active');
-  });
-  el.settingsModal.addEventListener('click', (e) => {
-    if (e.target === el.settingsModal) el.settingsModal.classList.remove('active');
+  document.getElementById('liveFetchInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const target = e.target.value.trim();
+      fetchLiveRedditData(target, document.getElementById('liveFetchStatus'));
+    }
   });
 
-  // Theme select
-  document.getElementById('themeSelect').addEventListener('change', (e) => {
-    applyTheme(e.target.value);
+  // Disclaimer Modal
+  document.getElementById('openDisclaimerBtn').addEventListener('click', () => openModal('disclaimerModal'));
+  document.getElementById('sidebarDisclaimerLink').addEventListener('click', (e) => {
+    e.preventDefault();
+    openModal('disclaimerModal');
   });
 
-  // Density select
-  document.getElementById('densitySelect').addEventListener('change', (e) => {
-    applyDensity(e.target.value);
+  // JSON Inspector Copy Button
+  document.getElementById('copyInspectedJsonBtn').addEventListener('click', () => {
+    if (state.inspectedJsonString) {
+      navigator.clipboard.writeText(state.inspectedJsonString).then(() => {
+        showToast('JSON copied to clipboard!');
+      });
+    }
   });
 
-  // Font select
-  document.getElementById('fontSelect').addEventListener('change', (e) => {
-    applyFont(e.target.value);
+  // Close Modals on Backdrop Click
+  ['settingsModal', 'pasteModal', 'fetchModal', 'jsonInspectorModal', 'disclaimerModal'].forEach(id => {
+    const modal = document.getElementById(id);
+    if (modal) {
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal(id);
+      });
+    }
   });
+
+  // Theme, Density, Font selects
+  document.getElementById('themeSelect').addEventListener('change', (e) => applyTheme(e.target.value));
+  document.getElementById('densitySelect').addEventListener('change', (e) => applyDensity(e.target.value));
+  document.getElementById('fontSelect').addEventListener('change', (e) => applyFont(e.target.value));
 
   // Accent color swatches
   document.querySelectorAll('.palette-swatch').forEach(swatch => {
@@ -189,11 +255,59 @@ function bindEvents() {
   // Export Buttons
   document.getElementById('exportJsonBtn').addEventListener('click', exportFilteredJson);
   document.getElementById('exportCsvBtn').addEventListener('click', exportFilteredCsv);
+
+  // Back to Top Scroll Button
+  window.addEventListener('scroll', () => {
+    el.backToTopBtn.classList.toggle('visible', window.scrollY > 400);
+  });
+  el.backToTopBtn.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // Keyboard Shortcuts
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+    if (e.key === 'Escape') {
+      el.lightboxModal.classList.remove('active');
+      ['settingsModal', 'pasteModal', 'fetchModal', 'jsonInspectorModal', 'disclaimerModal'].forEach(closeModal);
+      if (el.appSidebar) el.appSidebar.classList.remove('mobile-open');
+      return;
+    }
+
+    if (!isTyping) {
+      if (e.key === '/') {
+        e.preventDefault();
+        el.searchInput.focus();
+      } else if (e.key === '1') switchView('threaded');
+      else if (e.key === '2') switchView('posts');
+      else if (e.key === '3') switchView('comments');
+      else if (e.key === '4') switchView('analytics');
+    }
+  });
 }
 
-// File Processing
+function switchView(viewName) {
+  el.viewTabs.forEach(t => t.classList.toggle('active', t.dataset.view === viewName));
+  state.activeView = viewName;
+  render();
+}
+
+function openModal(id) {
+  const m = document.getElementById(id);
+  if (m) m.classList.add('active');
+}
+
+function closeModal(id) {
+  const m = document.getElementById(id);
+  if (m) m.classList.remove('active');
+}
+
+// File & Text Processing
 function handleFileSelect(e) {
   if (e.target.files.length) processFiles(e.target.files);
+  e.target.value = '';
 }
 
 function processFiles(files) {
@@ -204,62 +318,179 @@ function processFiles(files) {
   Array.from(files).forEach(file => {
     const reader = new FileReader();
     reader.onload = (e) => {
-      const content = e.target.result;
-      const parsed = parseRedditFile(content);
+      const parsed = parseRedditFile(e.target.result);
       newPosts = newPosts.concat(parsed.posts);
       newComments = newComments.concat(parsed.comments);
       pending--;
       if (pending === 0) {
         mergeDataset(newPosts, newComments);
+        showToast(`Loaded ${newPosts.length} posts & ${newComments.length} comments`);
       }
     };
     reader.readAsText(file);
   });
 }
 
+function handlePasteLoad() {
+  const raw = document.getElementById('pasteTextarea').value.trim();
+  if (!raw) {
+    showToast('Please paste JSON or JSONL content first.');
+    return;
+  }
+  const parsed = parseRedditFile(raw);
+  if (parsed.posts.length === 0 && parsed.comments.length === 0) {
+    showToast('No valid Reddit post or comment objects found.');
+    return;
+  }
+  const shouldMerge = document.getElementById('pasteAppendCheck').checked;
+  if (shouldMerge) {
+    mergeDataset(parsed.posts, parsed.comments);
+  } else {
+    loadDataset(parsed.posts, parsed.comments);
+  }
+  closeModal('pasteModal');
+  document.getElementById('pasteTextarea').value = '';
+  showToast(`Loaded ${parsed.posts.length} posts & ${parsed.comments.length} comments`);
+}
+
 function parseRedditFile(rawText) {
   const posts = [];
   const comments = [];
-  const lines = rawText.split('\n');
+  const trimmed = rawText.trim();
+  if (!trimmed) return { posts, comments };
 
+  // Try parsing the entire text as a single JSON payload first (Listing, Array of Listings, or Array of items)
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    try {
+      const whole = JSON.parse(trimmed);
+      extractFromAnyJson(whole, posts, comments);
+      if (posts.length > 0 || comments.length > 0) {
+        return { posts, comments };
+      }
+    } catch (e) {
+      // Fall through to JSONL line-by-line parsing
+    }
+  }
+
+  const lines = trimmed.split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     try {
       const obj = JSON.parse(line);
-      classifyAndAdd(obj, posts, comments);
+      extractFromAnyJson(obj, posts, comments);
     } catch (err) {
-      // If full file is JSON array
-      if (i === 0 && line.startsWith('[')) {
-        try {
-          const arr = JSON.parse(rawText);
-          if (Array.isArray(arr)) {
-            arr.forEach(item => classifyAndAdd(item, posts, comments));
-            break;
-          }
-        } catch (e2) {}
-      }
+      // Skip malformed line
     }
   }
 
   return { posts, comments };
 }
 
+function extractFromAnyJson(node, posts, comments) {
+  if (!node) return;
+
+  if (Array.isArray(node)) {
+    node.forEach(item => extractFromAnyJson(item, posts, comments));
+    return;
+  }
+
+  if (typeof node !== 'object') return;
+
+  // Reddit API Listing wrapper
+  if (node.kind === 'Listing' && node.data && Array.isArray(node.data.children)) {
+    node.data.children.forEach(child => extractFromAnyJson(child, posts, comments));
+    return;
+  }
+
+  // Reddit API Thing wrapper ({ kind: "t1" | "t3", data: {...} })
+  if ((node.kind === 't3' || node.kind === 't1') && node.data && typeof node.data === 'object') {
+    const item = node.data;
+    classifyAndAdd(item, posts, comments);
+    // Recursively extract nested replies in Reddit Listing JSON
+    if (item.replies && typeof item.replies === 'object') {
+      extractFromAnyJson(item.replies, posts, comments);
+    }
+    return;
+  }
+
+  // Direct Pushshift / Reddit JSONL object
+  classifyAndAdd(node, posts, comments);
+  if (node.replies && typeof node.replies === 'object') {
+    extractFromAnyJson(node.replies, posts, comments);
+  }
+}
+
 function classifyAndAdd(obj, posts, comments) {
   if (!obj || typeof obj !== 'object') return;
+  if (obj.kind === 'more') return;
 
-  // Identification logic
   const name = obj.name || '';
-  const id = obj.id || '';
-
   if (name.startsWith('t3_') || (obj.title && obj.num_comments !== undefined) || (obj.selftext !== undefined && !obj.parent_id)) {
     posts.push(obj);
   } else if (name.startsWith('t1_') || obj.parent_id || obj.link_id || (obj.body && !obj.title)) {
     comments.push(obj);
   } else if (obj.title) {
     posts.push(obj);
-  } else {
+  } else if (obj.body) {
     comments.push(obj);
+  }
+}
+
+// Live Public Reddit JSON Fetcher
+async function fetchLiveRedditData(inputVal, statusEl) {
+  if (!inputVal) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--warning);">Enter a subreddit (e.g. r/AskReddit), user (e.g. u/username), or thread URL.</span>';
+    return;
+  }
+
+  let jsonUrl = '';
+  const clean = inputVal.trim();
+
+  if (clean.startsWith('http://') || clean.startsWith('https://')) {
+    let urlObj;
+    try {
+      urlObj = new URL(clean);
+    } catch (e) {
+      if (statusEl) statusEl.innerHTML = '<span style="color:var(--danger);">Invalid URL format.</span>';
+      return;
+    }
+    let pathname = urlObj.pathname.replace(/\/$/, '');
+    if (!pathname.endsWith('.json')) pathname += '.json';
+    jsonUrl = `https://www.reddit.com${pathname}?raw_json=1`;
+  } else if (clean.startsWith('r/') || clean.startsWith('/r/')) {
+    const sub = clean.replace(/^\/?r\//, '').replace(/\/$/, '');
+    jsonUrl = `https://www.reddit.com/r/${encodeURIComponent(sub)}/hot.json?limit=25&raw_json=1`;
+  } else if (clean.startsWith('u/') || clean.startsWith('/u/') || clean.startsWith('user/')) {
+    const usr = clean.replace(/^\/?(u|user)\//, '').replace(/\/$/, '');
+    jsonUrl = `https://www.reddit.com/user/${encodeURIComponent(usr)}.json?limit=25&raw_json=1`;
+  } else {
+    // Assume subreddit name
+    jsonUrl = `https://www.reddit.com/r/${encodeURIComponent(clean)}/hot.json?limit=25&raw_json=1`;
+  }
+
+  if (statusEl) statusEl.innerHTML = '⏳ Fetching live public JSON from Reddit...';
+
+  try {
+    const resp = await fetch(jsonUrl, { headers: { 'Accept': 'application/json' } });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+    const payload = await resp.json();
+    const posts = [];
+    const comments = [];
+    extractFromAnyJson(payload, posts, comments);
+
+    if (posts.length === 0 && comments.length === 0) {
+      throw new Error('No posts or comments returned.');
+    }
+
+    mergeDataset(posts, comments);
+    closeModal('fetchModal');
+    if (statusEl) statusEl.textContent = '';
+    showToast(`Fetched ${posts.length} posts & ${comments.length} comments!`);
+  } catch (err) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span style="color:var(--danger);">Could not fetch directly (${escapeHtml(err.message)}). Note: Reddit may block direct browser CORS or rate-limit requests in some environments—if so, open <a href="${escapeHtml(jsonUrl)}" target="_blank" rel="noopener">the .json URL</a> in a tab, copy/save it, and paste or drop it here.</span>`;
+    }
   }
 }
 
@@ -269,17 +500,17 @@ function mergeDataset(newPosts, newComments) {
 
   newPosts.forEach(p => {
     const key = p.id || p.name;
-    if (!existingPostIds.has(key)) {
+    if (!key || !existingPostIds.has(key)) {
       state.posts.push(p);
-      existingPostIds.add(key);
+      if (key) existingPostIds.add(key);
     }
   });
 
   newComments.forEach(c => {
     const key = c.id || c.name;
-    if (!existingCommentIds.has(key)) {
+    if (!key || !existingCommentIds.has(key)) {
       state.comments.push(c);
-      existingCommentIds.add(key);
+      if (key) existingCommentIds.add(key);
     }
   });
 
@@ -298,19 +529,33 @@ function loadDataset(posts, comments) {
 
 // Update Filters in UI
 function updateFilterOptions() {
-  // Subreddits
   const subreddits = new Map();
+  const authors = new Map();
+  const flairs = new Set();
+
   state.posts.forEach(p => {
     if (p.subreddit) subreddits.set(p.subreddit, (subreddits.get(p.subreddit) || 0) + 1);
+    if (p.author) authors.set(p.author, (authors.get(p.author) || 0) + 1);
+    if (p.link_flair_text) flairs.add(p.link_flair_text);
   });
   state.comments.forEach(c => {
     if (c.subreddit) subreddits.set(c.subreddit, (subreddits.get(c.subreddit) || 0) + 1);
+    if (c.author) authors.set(c.author, (authors.get(c.author) || 0) + 1);
   });
 
   const sortedSubs = Array.from(subreddits.entries()).sort((a, b) => b[1] - a[1]);
-
   el.subredditSelect.innerHTML = `<option value="all">All Subreddits (${sortedSubs.length})</option>` +
     sortedSubs.map(([sub, count]) => `<option value="${escapeHtml(sub)}">r/${escapeHtml(sub)} (${count})</option>`).join('');
+  el.subredditSelect.value = subreddits.has(state.selectedSubreddit) ? state.selectedSubreddit : 'all';
+  if (el.subredditSelect.value === 'all') state.selectedSubreddit = 'all';
+
+  if (el.authorSelect) {
+    const sortedAuthors = Array.from(authors.entries()).sort((a, b) => b[1] - a[1]);
+    el.authorSelect.innerHTML = `<option value="all">All Authors (${sortedAuthors.length})</option>` +
+      sortedAuthors.slice(0, 150).map(([auth, count]) => `<option value="${escapeHtml(auth)}">u/${escapeHtml(auth)} (${count})</option>`).join('');
+    el.authorSelect.value = authors.has(state.selectedAuthor) ? state.selectedAuthor : 'all';
+    if (el.authorSelect.value === 'all') state.selectedAuthor = 'all';
+  }
 
   // Subreddit chips
   el.chipCloud.innerHTML = `<div class="chip ${state.selectedSubreddit === 'all' ? 'active' : ''}" data-sub="all">All <span class="chip-count">${state.posts.length + state.comments.length}</span></div>` +
@@ -330,10 +575,6 @@ function updateFilterOptions() {
   });
 
   // Flairs
-  const flairs = new Set();
-  state.posts.forEach(p => {
-    if (p.link_flair_text) flairs.add(p.link_flair_text);
-  });
   el.flairSelect.innerHTML = `<option value="all">All Flairs</option>` +
     Array.from(flairs).sort().map(f => `<option value="${escapeHtml(f)}">${escapeHtml(f)}</option>`).join('');
 }
@@ -366,12 +607,17 @@ function updateStats() {
 
 // Rendering Core
 function render() {
+  if (state.posts.length === 0 && state.comments.length === 0) {
+    el.appMain.innerHTML = renderEmptyStateHtml();
+    bindWelcomeEvents();
+    return;
+  }
+
   if (state.activeView === 'analytics') {
     renderAnalytics();
     return;
   }
 
-  // Filter items
   const filteredPosts = filterPosts(state.posts);
   const filteredComments = filterComments(state.comments);
 
@@ -380,7 +626,6 @@ function render() {
   } else if (state.activeView === 'comments') {
     renderCommentsOnly(filteredComments);
   } else {
-    // Threaded view: comments attached to posts
     renderThreadedView(filteredPosts, filteredComments);
   }
 }
@@ -388,6 +633,7 @@ function render() {
 function filterPosts(posts) {
   return posts.filter(p => {
     if (state.selectedSubreddit !== 'all' && p.subreddit !== state.selectedSubreddit) return false;
+    if (state.selectedAuthor !== 'all' && p.author !== state.selectedAuthor) return false;
     if (state.selectedFlair !== 'all' && p.link_flair_text !== state.selectedFlair) return false;
     if (p.score !== undefined && p.score < state.minScore) return false;
     if (state.filterOnlyMedia && !p.media_metadata && !p.url?.match(/\.(jpg|jpeg|png|gif|webp)$/i) && !p.is_video) return false;
@@ -407,6 +653,7 @@ function filterPosts(posts) {
 function filterComments(comments) {
   return comments.filter(c => {
     if (state.selectedSubreddit !== 'all' && c.subreddit !== state.selectedSubreddit) return false;
+    if (state.selectedAuthor !== 'all' && c.author !== state.selectedAuthor) return false;
     if (c.score !== undefined && c.score < state.minScore) return false;
     if (state.filterOnlyMedia && !c.media_metadata && !c.body?.includes('i.redd.it') && !c.body?.includes('giphy|')) return false;
     if (state.filterOnlyOp && !c.is_submitter) return false;
@@ -441,7 +688,6 @@ function getSortComparator() {
 
 // Threaded View Builder
 function renderThreadedView(posts, comments) {
-  // Index all comments by link_id (e.g. t3_1x7dxg2)
   const commentsByPostId = new Map();
   comments.forEach(c => {
     let linkId = c.link_id || '';
@@ -450,11 +696,9 @@ function renderThreadedView(posts, comments) {
     commentsByPostId.get(linkId).push(c);
   });
 
-  // Track posts that exist
   const renderedPostKeys = new Set();
   const threadCards = [];
 
-  // 1. Render all real posts with their comment trees
   posts.forEach(post => {
     const rawId = post.id || '';
     const fullKey = post.name || ('t3_' + rawId);
@@ -467,14 +711,10 @@ function renderThreadedView(posts, comments) {
     threadCards.push(renderPostCardHtml(post, commentTree, false));
   });
 
-  // 2. Synthesize cards for external posts referenced in comments
   commentsByPostId.forEach((pComments, linkKey) => {
     const rawLinkId = linkKey.replace('t3_', '');
-    if (renderedPostKeys.has(linkKey) || renderedPostKeys.has(rawLinkId)) {
-      return; // Already rendered as a native post
-    }
+    if (renderedPostKeys.has(linkKey) || renderedPostKeys.has(rawLinkId)) return;
 
-    // Synthesize external post container using link_title / link_permalink
     const sample = pComments[0] || {};
     const synthPost = {
       id: rawLinkId,
@@ -502,12 +742,14 @@ function renderThreadedView(posts, comments) {
   el.appMain.innerHTML = `
     <div class="filter-summary-bar">
       <span>Showing <strong>${threadCards.length}</strong> threaded conversations (${posts.length} posts, ${comments.length} comments)</span>
-      <span>${state.selectedSubreddit !== 'all' ? 'r/' + escapeHtml(state.selectedSubreddit) : 'All subreddits'}</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-sm" onclick="toggleGlobalThreads(false)">Expand All</button>
+        <button class="btn btn-sm" onclick="toggleGlobalThreads(true)">Collapse All</button>
+        <span>${state.selectedSubreddit !== 'all' ? 'r/' + escapeHtml(state.selectedSubreddit) : 'All subreddits'}</span>
+      </div>
     </div>
     <div class="feed-container">${threadCards.join('')}</div>
   `;
-
-  attachCardInteractiveEvents();
 }
 
 function buildCommentHierarchy(commentList, postLinkId) {
@@ -525,7 +767,6 @@ function buildCommentHierarchy(commentList, postLinkId) {
     const node = commentMap.get(cid);
     const parentId = c.parent_id || '';
 
-    // Direct reply to the post
     if (parentId === postLinkId || parentId.startsWith('t3_') || parentId === postLinkId.replace('t3_', '')) {
       roots.push(node);
     } else if (parentId.startsWith('t1_')) {
@@ -533,7 +774,6 @@ function buildCommentHierarchy(commentList, postLinkId) {
       if (parentNode) {
         parentNode.children.push(node);
       } else {
-        // Parent comment is not present in dump
         node.orphanParentId = parentId;
         roots.push(node);
       }
@@ -554,11 +794,12 @@ function renderPostCardHtml(post, commentTree, isExternal) {
   const score = post.score !== null && post.score !== undefined ? post.score : null;
   const dateFormatted = formatDate(post.created_utc || post.created);
   const commentCount = post.num_comments !== undefined ? post.num_comments : (commentTree ? countTreeNodes(commentTree) : 0);
+  const postKey = escapeHtml(post.id || post.name || '');
 
   let mediaHtml = '';
   if (post.media_metadata) {
     mediaHtml = renderMediaMetadataHtml(post.media_metadata);
-  } else if (post.url && post.url.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
+  } else if (post.url && post.url.match(/\.(jpg|jpeg|png|gif|webp)(\?.*)?$/i)) {
     mediaHtml = `<div class="media-container"><div class="media-img-wrapper" onclick="openLightbox('${escapeHtml(post.url)}')"><img src="${escapeHtml(post.url)}" loading="lazy" alt="Post media"/></div></div>`;
   }
 
@@ -571,9 +812,9 @@ function renderPostCardHtml(post, commentTree, isExternal) {
       <div class="threaded-comments-area">
         <div class="thread-summary-header">
           <span>💬 Threaded Comments (${countTreeNodes(commentTree)} in view)</span>
-          <button class="btn btn-sm" onclick="toggleAllReplies('${post.id}')">Toggle All</button>
+          <button class="btn btn-sm" onclick="toggleAllReplies('${postKey}')">Toggle All</button>
         </div>
-        <div id="thread-${post.id}">${renderedNodes}</div>
+        <div id="thread-${postKey}">${renderedNodes}</div>
       </div>
     `;
   } else if (!isExternal) {
@@ -581,7 +822,7 @@ function renderPostCardHtml(post, commentTree, isExternal) {
   }
 
   return `
-    <div class="reddit-card" id="post-${post.id}">
+    <div class="reddit-card" id="post-${postKey}">
       <div class="card-meta">
         <a class="subreddit-badge" href="https://www.reddit.com/r/${escapeHtml(subreddit)}" target="_blank" rel="noopener">r/${escapeHtml(subreddit)}</a>
         <span>•</span>
@@ -594,7 +835,7 @@ function renderPostCardHtml(post, commentTree, isExternal) {
       </div>
 
       <h2 class="post-title">
-        <a href="${escapeHtml(permalink)}" target="_blank" rel="noopener">${escapeHtml(post.title || 'Untitled Post')}</a>
+        <a href="${escapeHtml(permalink)}" target="_blank" rel="noopener">${highlightText(escapeHtml(post.title || 'Untitled Post'))}</a>
       </h2>
 
       ${selftextHtml}
@@ -605,7 +846,7 @@ function renderPostCardHtml(post, commentTree, isExternal) {
         <div class="action-item">💬 <strong>${commentCount}</strong> comments</div>
         <a class="action-item" href="${escapeHtml(permalink)}" target="_blank" rel="noopener">↗ View on Reddit</a>
         <div class="action-item" onclick="copyLink('${escapeHtml(permalink)}')">📋 Copy Link</div>
-        <div class="action-item" onclick="copyRawJson('${escapeHtml(post.id || post.name)}')">💾 Copy JSON</div>
+        <div class="action-item" onclick="inspectPostJson('${postKey}')">{ } Inspect JSON</div>
       </div>
 
       ${commentsHtml}
@@ -621,7 +862,7 @@ function renderCommentTreeNodeHtml(node, depth, postAuthor) {
   const score = comment.score !== undefined ? comment.score : 0;
   const dateFormatted = formatDate(comment.created_utc || comment.created);
   const permalink = comment.permalink ? `https://www.reddit.com${comment.permalink}` : '#';
-  const cid = comment.id || comment.name?.replace('t1_', '') || 'cmt';
+  const cid = escapeHtml(comment.id || comment.name?.replace('t1_', '') || 'cmt');
   const depthClass = `depth-${depth % 6}`;
 
   let mediaHtml = '';
@@ -657,7 +898,7 @@ function renderCommentTreeNodeHtml(node, depth, postAuthor) {
             <span>${dateFormatted}</span>
             ${parentNotice}
             ${comment.parent_id?.startsWith('t1_') ? `
-              <button class="btn btn-sm" style="padding:1px 5px;font-size:10.5px;" onclick="jumpToComment('${comment.parent_id.replace('t1_', '')}')">
+              <button class="btn btn-sm" style="padding:1px 5px;font-size:10.5px;" onclick="jumpToComment('${escapeHtml(comment.parent_id.replace('t1_', ''))}')">
                 ↑ Parent
               </button>
             ` : ''}
@@ -671,7 +912,7 @@ function renderCommentTreeNodeHtml(node, depth, postAuthor) {
           <div class="card-actions" style="margin-top:6px;padding-top:6px;border-top:1px dashed var(--border-color);font-size:11px;">
             <a class="action-item" href="${escapeHtml(permalink)}" target="_blank" rel="noopener">↗ Reddit</a>
             <div class="action-item" onclick="copyLink('${escapeHtml(permalink)}')">📋 Link</div>
-            <div class="action-item" onclick="copyCommentJson('${cid}')">💾 JSON</div>
+            <div class="action-item" onclick="inspectCommentJson('${cid}')">{ } Inspect</div>
           </div>
         </div>
       </div>
@@ -701,7 +942,6 @@ function renderMediaMetadataHtml(metadata) {
   Object.values(metadata).forEach(item => {
     if (!item) return;
 
-    // GIPHY animation
     if (item.e === 'AnimatedImage' || item.m === 'image/gif' || item.id?.startsWith('giphy|')) {
       const gifUrl = item.s?.gif || item.s?.mp4 || (item.p && item.p[item.p.length - 1]?.u);
       if (gifUrl) {
@@ -712,9 +952,7 @@ function renderMediaMetadataHtml(metadata) {
           </div>
         `);
       }
-    }
-    // Image
-    else if (item.e === 'Image' || item.s?.u || item.m?.startsWith('image/')) {
+    } else if (item.e === 'Image' || item.s?.u || item.m?.startsWith('image/')) {
       const srcUrl = item.s?.u || (item.p && item.p[item.p.length - 1]?.u);
       if (srcUrl) {
         const cleanUrl = unescapeHtmlUrl(srcUrl);
@@ -762,10 +1000,10 @@ function renderMarkdown(md) {
   // Markdown links [text](url)
   html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
 
-  // Auto-hyperlink bare URLs (not already part of an href)
+  // Auto-hyperlink bare URLs
   html = html.replace(/(^|[^"'])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
 
-  // Inline GIPHY markdown tags ![gif](giphy|ID)
+  // Inline GIPHY markdown tags
   html = html.replace(/!\[gif\]\(giphy\|([^)]+)\)/g, (match, id) => {
     return `<div class="tag-badge" style="margin:4px 0;">[GIF: giphy|${id}]</div>`;
   });
@@ -774,7 +1012,32 @@ function renderMarkdown(md) {
   html = html.replace(/\n\n+/g, '</p><p>');
   html = html.replace(/\n/g, '<br/>');
 
-  return `<p>${html}</p>`;
+  html = `<p>${html}</p>`;
+  return highlightHtmlTextNodes(html);
+}
+
+function highlightText(escapedStr) {
+  if (!state.searchQuery) return escapedStr;
+  const escapedQuery = escapeRegExp(escapeHtml(state.searchQuery));
+  if (!escapedQuery) return escapedStr;
+  const re = new RegExp(`(${escapedQuery})`, 'gi');
+  return escapedStr.replace(re, '<mark class="search-hl">$1</mark>');
+}
+
+function highlightHtmlTextNodes(htmlStr) {
+  if (!state.searchQuery) return htmlStr;
+  const escapedQuery = escapeRegExp(escapeHtml(state.searchQuery));
+  if (!escapedQuery) return htmlStr;
+  const re = new RegExp(`(${escapedQuery})`, 'gi');
+  // Only replace text outside of HTML tags
+  return htmlStr.replace(/(<[^>]+>)|([^<]+)/g, (match, tag, text) => {
+    if (tag) return tag;
+    return text.replace(re, '<mark class="search-hl">$1</mark>');
+  });
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Posts Only View
@@ -792,7 +1055,6 @@ function renderPostsOnly(posts) {
     </div>
     <div class="feed-container">${cardsHtml}</div>
   `;
-  attachCardInteractiveEvents();
 }
 
 // Comments Only View
@@ -807,6 +1069,7 @@ function renderCommentsOnly(comments) {
     const sub = c.subreddit || 'unknown';
     const permalink = c.permalink ? `https://www.reddit.com${c.permalink}` : '#';
     const dateFormatted = formatDate(c.created_utc || c.created);
+    const cid = escapeHtml(c.id || c.name?.replace('t1_', '') || '');
 
     let mediaHtml = '';
     if (c.media_metadata) mediaHtml = renderMediaMetadataHtml(c.media_metadata);
@@ -815,13 +1078,13 @@ function renderCommentsOnly(comments) {
       <div style="font-size:12px;margin-bottom:8px;padding:6px 10px;background:var(--bg-subtle);border-radius:4px;">
         <span style="color:var(--text-muted);">Commented on:</span> 
         <a href="${c.link_permalink ? 'https://www.reddit.com' + escapeHtml(c.link_permalink) : permalink}" target="_blank" rel="noopener" style="font-weight:600;">
-          ${escapeHtml(c.link_title)}
+          ${highlightText(escapeHtml(c.link_title))}
         </a>
       </div>
     ` : '';
 
     return `
-      <div class="reddit-card" id="comment-${c.id}">
+      <div class="reddit-card" id="comment-${cid}">
         ${postContext}
         <div class="card-meta">
           <a class="subreddit-badge" href="https://www.reddit.com/r/${escapeHtml(sub)}" target="_blank" rel="noopener">r/${escapeHtml(sub)}</a>
@@ -843,7 +1106,7 @@ function renderCommentsOnly(comments) {
         <div class="card-actions">
           <a class="action-item" href="${escapeHtml(permalink)}" target="_blank" rel="noopener">↗ View on Reddit</a>
           <div class="action-item" onclick="copyLink('${escapeHtml(permalink)}')">📋 Copy Link</div>
-          <div class="action-item" onclick="copyCommentJson('${c.id}')">💾 Copy JSON</div>
+          <div class="action-item" onclick="inspectCommentJson('${cid}')">{ } Inspect JSON</div>
         </div>
       </div>
     `;
@@ -856,7 +1119,6 @@ function renderCommentsOnly(comments) {
     </div>
     <div class="feed-container">${cardsHtml}</div>
   `;
-  attachCardInteractiveEvents();
 }
 
 // Analytics View
@@ -865,27 +1127,23 @@ function renderAnalytics() {
   const authorCounts = {};
   let totalUpvotes = 0;
   let commentsWithMedia = 0;
-  let totalDepths = 0;
   let maxDepth = 0;
 
   state.posts.forEach(p => {
-    subCounts[p.subreddit] = (subCounts[p.subreddit] || 0) + 1;
-    authorCounts[p.author] = (authorCounts[p.author] || 0) + 1;
+    if (p.subreddit) subCounts[p.subreddit] = (subCounts[p.subreddit] || 0) + 1;
+    if (p.author) authorCounts[p.author] = (authorCounts[p.author] || 0) + 1;
     totalUpvotes += (p.score || 0);
   });
 
   state.comments.forEach(c => {
-    subCounts[c.subreddit] = (subCounts[c.subreddit] || 0) + 1;
-    authorCounts[c.author] = (authorCounts[c.author] || 0) + 1;
+    if (c.subreddit) subCounts[c.subreddit] = (subCounts[c.subreddit] || 0) + 1;
+    if (c.author) authorCounts[c.author] = (authorCounts[c.author] || 0) + 1;
     totalUpvotes += (c.score || 0);
     if (c.media_metadata) commentsWithMedia++;
-    if (c.depth !== undefined) {
-      totalDepths++;
-      if (c.depth > maxDepth) maxDepth = c.depth;
-    }
+    if (c.depth !== undefined && c.depth > maxDepth) maxDepth = c.depth;
   });
 
-  const sortedSubs = Object.entries(subCounts).sort((a,b) => b[1] - a[1]);
+  const sortedSubs = Object.entries(subCounts).sort((a, b) => b[1] - a[1]);
   const maxSubCount = sortedSubs.length ? sortedSubs[0][1] : 1;
 
   const subBarsHtml = sortedSubs.slice(0, 15).map(([sub, count]) => {
@@ -893,6 +1151,20 @@ function renderAnalytics() {
     return `
       <div class="bar-row">
         <div class="bar-label" title="r/${escapeHtml(sub)}">r/${escapeHtml(sub)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        <div class="bar-val">${count}</div>
+      </div>
+    `;
+  }).join('');
+
+  const sortedAuthors = Object.entries(authorCounts).sort((a, b) => b[1] - a[1]);
+  const maxAuthorCount = sortedAuthors.length ? sortedAuthors[0][1] : 1;
+
+  const authorBarsHtml = sortedAuthors.slice(0, 10).map(([auth, count]) => {
+    const pct = Math.round((count / maxAuthorCount) * 100);
+    return `
+      <div class="bar-row">
+        <div class="bar-label" title="u/${escapeHtml(auth)}">u/${escapeHtml(auth)}</div>
         <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
         <div class="bar-val">${count}</div>
       </div>
@@ -908,15 +1180,21 @@ function renderAnalytics() {
           <div><strong>Posts:</strong> ${state.posts.length}</div>
           <div><strong>Comments:</strong> ${state.comments.length}</div>
           <div><strong>Subreddits:</strong> ${Object.keys(subCounts).length}</div>
+          <div><strong>Authors:</strong> ${Object.keys(authorCounts).length}</div>
           <div><strong>Cumulative Karma:</strong> ${totalUpvotes}</div>
           <div><strong>Comments with Media:</strong> ${commentsWithMedia}</div>
           <div><strong>Max Thread Depth:</strong> ${maxDepth} levels</div>
         </div>
       </div>
 
-      <div class="analytics-card" style="grid-column: 1 / -1;">
+      <div class="analytics-card">
         <h3>🏆 Top Active Subreddits</h3>
-        <div>${subBarsHtml}</div>
+        <div>${subBarsHtml || '<span style="color:var(--text-muted)">No data</span>'}</div>
+      </div>
+
+      <div class="analytics-card">
+        <h3>👤 Top Authors</h3>
+        <div>${authorBarsHtml || '<span style="color:var(--text-muted)">No data</span>'}</div>
       </div>
     </div>
   `;
@@ -925,13 +1203,46 @@ function renderAnalytics() {
 function renderEmptyStateHtml() {
   if (state.posts.length === 0 && state.comments.length === 0) {
     return `
-      <div style="text-align:center;padding:70px 20px;color:var(--text-muted);">
-        <div style="font-size:48px;margin-bottom:14px;">📥</div>
-        <h3 style="font-size:20px;color:var(--text-primary);margin-bottom:8px;">No Reddit Data Loaded</h3>
-        <p style="font-size:13.5px;max-width:460px;margin:0 auto 22px auto;line-height:1.6;">
-          Drop any Reddit <code>.jsonl</code>, <code>.ndjson</code>, or <code>.json</code> dump (posts, comments, or both) into the sidebar dropzone or click below to select files.
-        </p>
-        <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">Select Reddit JSONL Files</button>
+      <div class="welcome-panel">
+        <div class="welcome-header">
+          <div style="font-size:48px;margin-bottom:10px;">📥</div>
+          <h2 style="font-size:22px;color:var(--text-primary);margin-bottom:8px;">Open Reddit JSONL &amp; JSON Viewer</h2>
+          <p style="font-size:13.5px;color:var(--text-secondary);max-width:540px;margin:0 auto;line-height:1.6;">
+            Inspect any Reddit <code>.jsonl</code>, <code>.ndjson</code>, or <code>.json</code> export locally in your browser with full comment threading, hyperlinked entities, rich media, and custom themes.
+          </p>
+        </div>
+
+        <div class="welcome-actions-grid">
+          <div class="welcome-action-card">
+            <div style="font-size:24px;">📂</div>
+            <h4 style="font-size:14px;">1. Drop or Select Files</h4>
+            <p style="font-size:12px;color:var(--text-secondary);flex:1;">Drag &amp; drop files anywhere on this window, or browse your device for posts &amp; comments files.</p>
+            <button class="btn btn-primary" onclick="document.getElementById('fileInput').click()">Select Local Files</button>
+          </div>
+
+          <div class="welcome-action-card">
+            <div style="font-size:24px;">📋</div>
+            <h4 style="font-size:14px;">2. Paste JSON / JSONL</h4>
+            <p style="font-size:12px;color:var(--text-secondary);flex:1;">Paste raw JSONL lines or an API Listing JSON response directly from your clipboard.</p>
+            <button class="btn" onclick="openModal('pasteModal')">Paste Raw Text</button>
+          </div>
+
+          <div class="welcome-action-card">
+            <div style="font-size:24px;">🌐</div>
+            <h4 style="font-size:14px;">3. Fetch Public Reddit</h4>
+            <p style="font-size:12px;color:var(--text-secondary);flex:1;">Load any public subreddit (<code>r/...</code>), user, or thread URL via Reddit's public JSON endpoint.</p>
+            <div class="live-fetch-row">
+              <input type="text" class="input-control" id="welcomeFetchInput" placeholder="r/technology">
+              <button class="btn btn-primary" id="welcomeFetchBtn">Go</button>
+            </div>
+            <div id="welcomeFetchStatus" style="font-size:11px;margin-top:4px;"></div>
+          </div>
+        </div>
+
+        <div style="text-align:center;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border-color);padding-top:14px;">
+          Shortcuts: <kbd>/</kbd> Search • <kbd>1-4</kbd> Switch Views • <kbd>Esc</kbd> Close Modals •
+          <a href="#" onclick="event.preventDefault();openModal('disclaimerModal')">⚖️ Intended Use &amp; Legal Disclaimer</a>
+        </div>
       </div>
     `;
   }
@@ -946,9 +1257,22 @@ function renderEmptyStateHtml() {
   `;
 }
 
+function bindWelcomeEvents() {
+  const btn = document.getElementById('welcomeFetchBtn');
+  const inp = document.getElementById('welcomeFetchInput');
+  const status = document.getElementById('welcomeFetchStatus');
+  if (btn && inp) {
+    btn.addEventListener('click', () => fetchLiveRedditData(inp.value.trim(), status));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') fetchLiveRedditData(inp.value.trim(), status);
+    });
+  }
+}
+
 function resetFilters() {
   state.searchQuery = '';
   state.selectedSubreddit = 'all';
+  state.selectedAuthor = 'all';
   state.selectedFlair = 'all';
   state.minScore = -9999;
   state.filterOnlyMedia = false;
@@ -956,6 +1280,7 @@ function resetFilters() {
 
   el.searchInput.value = '';
   el.subredditSelect.value = 'all';
+  if (el.authorSelect) el.authorSelect.value = 'all';
   el.flairSelect.value = 'all';
   el.minScoreInput.value = 0;
   el.minScoreVal.textContent = 'Any';
@@ -971,6 +1296,8 @@ function toggleCommentCollapse(cid) {
   const node = document.getElementById(`comment-${cid}`);
   if (node) {
     node.classList.toggle('collapsed');
+    const toggle = node.querySelector(':scope > .comment-content-wrap .comment-collapse-toggle');
+    if (toggle) toggle.textContent = node.classList.contains('collapsed') ? '[+]' : '[-]';
   }
 }
 
@@ -980,8 +1307,18 @@ function toggleAllReplies(postId) {
   const nodes = container.querySelectorAll('.comment-node');
   const anyCollapsed = Array.from(nodes).some(n => n.classList.contains('collapsed'));
   nodes.forEach(n => {
-    if (anyCollapsed) n.classList.remove('collapsed');
-    else n.classList.add('collapsed');
+    n.classList.toggle('collapsed', !anyCollapsed);
+    const toggle = n.querySelector(':scope > .comment-content-wrap .comment-collapse-toggle');
+    if (toggle) toggle.textContent = !anyCollapsed ? '[+]' : '[-]';
+  });
+}
+
+function toggleGlobalThreads(collapse) {
+  const nodes = document.querySelectorAll('.comment-node');
+  nodes.forEach(n => {
+    n.classList.toggle('collapsed', collapse);
+    const toggle = n.querySelector(':scope > .comment-content-wrap .comment-collapse-toggle');
+    if (toggle) toggle.textContent = collapse ? '[+]' : '[-]';
   });
 }
 
@@ -995,7 +1332,7 @@ function jumpToComment(targetCid) {
       setTimeout(() => box.classList.remove('flash-highlight'), 2200);
     }
   } else {
-    alert(`Parent comment ${targetCid} is not present in this loaded dataset.`);
+    showToast(`Parent comment ${targetCid} is not present in this dataset.`);
   }
 }
 
@@ -1012,26 +1349,27 @@ function copyLink(url) {
   });
 }
 
-function copyRawJson(id) {
-  const p = state.posts.find(item => item.id === id || item.name === id);
+function inspectPostJson(id) {
+  const p = state.posts.find(item => item.id === id || item.name === id || ('t3_' + item.id) === id);
   if (p) {
-    navigator.clipboard.writeText(JSON.stringify(p, null, 2)).then(() => {
-      showToast('Post JSON copied to clipboard!');
-    });
+    openJsonInspector(`Post JSON (${p.name || p.id || 'item'})`, p);
+  } else {
+    showToast('Referenced post metadata only (full post object not in dataset).');
   }
 }
 
-function copyCommentJson(id) {
-  const c = state.comments.find(item => item.id === id || item.name === 't1_' + id);
+function inspectCommentJson(id) {
+  const c = state.comments.find(item => item.id === id || item.name === id || item.name === 't1_' + id);
   if (c) {
-    navigator.clipboard.writeText(JSON.stringify(c, null, 2)).then(() => {
-      showToast('Comment JSON copied to clipboard!');
-    });
+    openJsonInspector(`Comment JSON (${c.name || c.id || 'item'})`, c);
   }
 }
 
-function attachCardInteractiveEvents() {
-  // Attached via inline onclick for high performance and zero overhead
+function openJsonInspector(title, obj) {
+  state.inspectedJsonString = JSON.stringify(obj, null, 2);
+  document.getElementById('jsonInspectorTitle').textContent = title;
+  document.getElementById('jsonInspectorPre').textContent = state.inspectedJsonString;
+  openModal('jsonInspectorModal');
 }
 
 function showToast(msg) {
@@ -1048,7 +1386,7 @@ function showToast(msg) {
   setTimeout(() => {
     toast.style.opacity = '0';
     toast.style.transform = 'translateY(10px)';
-  }, 2500);
+  }, 2600);
 }
 
 // Exporting
@@ -1143,6 +1481,10 @@ function loadSavedPreferences() {
   if (denSel) denSel.value = state.prefs.density;
   const fontSel = document.getElementById('fontSelect');
   if (fontSel) fontSel.value = state.prefs.font;
+
+  document.querySelectorAll('.palette-swatch').forEach(s => {
+    s.classList.toggle('active', s.dataset.color === state.prefs.accent);
+  });
 }
 
 // Utilities
@@ -1158,8 +1500,7 @@ function escapeHtml(str) {
 
 function formatDate(epoch) {
   if (!epoch) return 'Unknown date';
-  // Sometimes Reddit timestamps are in seconds; if epoch > 1e11 it is in ms
-  let ms = epoch > 10000000000 ? epoch : epoch * 1000;
+  const ms = epoch > 10000000000 ? epoch : epoch * 1000;
   const d = new Date(ms);
   if (isNaN(d.getTime())) return 'Unknown date';
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1173,12 +1514,12 @@ function hexToRgba(hex, alpha) {
 }
 
 function adjustColorBrightness(hex, percent) {
-  let num = parseInt(hex.replace('#',''), 16),
+  const num = parseInt(hex.replace('#', ''), 16),
       amt = Math.round(2.55 * percent),
       R = (num >> 16) + amt,
       B = (num >> 8 & 0x00FF) + amt,
       G = (num & 0x0000FF) + amt;
-  return '#' + (0x1000000 + (R<255?R<1?0:R:255)*0x10000 + (B<255?B<1?0:B:255)*0x100 + (G<255?G<1?0:G:255)).toString(16).slice(1);
+  return '#' + (0x1000000 + (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 + (B < 255 ? B < 1 ? 0 : B : 255) * 0x100 + (G < 255 ? G < 1 ? 0 : G : 255)).toString(16).slice(1);
 }
 
 // Run Initialization on DOM Ready
