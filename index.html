@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reddit JSONL Reader & Viewer</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='48' fill='%23ff4500'/><circle cx='35' cy='45' r='8' fill='white'/><circle cx='65' cy='45' r='8' fill='white'/><path d='M35 68 Q50 82 65 68' stroke='white' stroke-width='6' fill='none' stroke-linecap='round'/></svg>">
+</head>
+<body data-theme="dark" data-density="balanced">
+
+  <!-- Application Header -->
+  <header class="app-header">
+    <div class="logo-area">
+      <div class="logo-icon">r/</div>
+      <span>Reddit JSONL Viewer</span>
+    </div>
+
+    <div class="header-search">
+      <span class="search-icon">🔍</span>
+      <input type="text" id="searchInput" placeholder="Search title, comment body, author, subreddit..." autocomplete="off">
+    </div>
+
+    <!-- View Mode Switcher -->
+    <div class="view-tabs">
+      <button class="view-tab active" data-view="threaded" title="Posts with threaded nested comments">💬 Threaded</button>
+      <button class="view-tab" data-view="posts" title="Posts feed only">📄 Posts</button>
+      <button class="view-tab" data-view="comments" title="All comments feed">💭 Comments</button>
+      <button class="view-tab" data-view="analytics" title="Subreddit & Karma analytics">📊 Analytics</button>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn btn-sm" id="exportJsonBtn" title="Export filtered records as JSON">Export JSON</button>
+      <button class="btn btn-sm" id="exportCsvBtn" title="Export filtered records as CSV">Export CSV</button>
+      <button class="btn btn-icon" id="openSettingsBtn" title="Customization & Appearance">⚙️ Settings</button>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <div class="app-container">
+    
+    <!-- Left Sidebar: Controls & Filters -->
+    <aside class="app-sidebar">
+      
+      <!-- Dropzone for new files -->
+      <div class="sidebar-section">
+        <div class="dropzone" id="dropzone">
+          <div class="dropzone-icon">📥</div>
+          <div style="font-weight:600;font-size:13px;margin-bottom:2px;">Drop Reddit JSONL Here</div>
+          <div class="dropzone-text">Supports .jsonl, .ndjson, and .json dumps (Posts &amp; Comments)</div>
+          <input type="file" id="fileInput" multiple accept=".jsonl,.ndjson,.json" style="display:none;">
+        </div>
+      </div>
+
+      <!-- Quick Dataset Metrics -->
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>Dataset Overview</span>
+          <button class="btn btn-sm" id="clearDataBtn" style="padding:1px 6px;font-size:10.5px;" title="Clear loaded data">Clear Data</button>
+        </div>
+        <div class="stat-grid">
+          <div class="stat-card">
+            <div class="stat-card-val" id="statTotalPosts">0</div>
+            <div class="stat-card-label">Posts</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-val" id="statTotalComments">0</div>
+            <div class="stat-card-label">Comments</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-val" id="statTotalSubreddits">0</div>
+            <div class="stat-card-label">Subreddits</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-val" id="statTotalScore">0</div>
+            <div class="stat-card-label">Net Score</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Filter Controls -->
+      <div class="sidebar-section">
+        <div class="sidebar-title">Filters &amp; Sorting</div>
+
+        <div class="filter-group">
+          <label class="filter-label" for="sortSelect">Sort By</label>
+          <select class="input-control" id="sortSelect">
+            <option value="date-desc">Newest First</option>
+            <option value="date-asc">Oldest First</option>
+            <option value="score-desc">Highest Score</option>
+            <option value="score-asc">Lowest Score</option>
+            <option value="comments-desc">Most Comments</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label" for="subredditSelect">Filter Subreddit</label>
+          <select class="input-control" id="subredditSelect">
+            <option value="all">All Subreddits</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label" for="flairSelect">Filter Flair</label>
+          <select class="input-control" id="flairSelect">
+            <option value="all">All Flairs</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <label class="filter-label" for="minScoreInput">Minimum Score</label>
+            <span id="minScoreVal" style="font-size:11.5px;color:var(--text-muted);">Any</span>
+          </div>
+          <input type="range" id="minScoreInput" min="0" max="100" value="0" style="width:100%;accent-color:var(--accent);">
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="filterOnlyMedia">
+            <span>Has Images / Media only</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="filterOnlyOp">
+            <span>OP Comments only</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Subreddit Quick Chips -->
+      <div class="sidebar-section">
+        <div class="sidebar-title">Subreddits</div>
+        <div class="chip-cloud" id="subredditChipCloud"></div>
+      </div>
+
+    </aside>
+
+    <!-- Main Feed Area -->
+    <main class="app-main" id="appMain">
+      <!-- Injected dynamically by app.js -->
+    </main>
+
+  </div>
+
+  <!-- Lightbox Modal for Images -->
+  <div class="lightbox-modal" id="lightboxModal">
+    <button class="lightbox-close" title="Close">✕</button>
+    <img src="" class="lightbox-content" id="lightboxImg" alt="Enlarged media">
+  </div>
+
+  <!-- Settings / Customizations Modal -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 style="font-size:16px;font-weight:700;">Appearance &amp; Customizations</h3>
+        <button class="btn btn-sm btn-icon" id="closeSettingsBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        
+        <div class="filter-group">
+          <label class="filter-label">Color Theme</label>
+          <select class="input-control" id="themeSelect">
+            <option value="dark">Reddit Dark (Standard)</option>
+            <option value="light">Clean Light</option>
+            <option value="oled">OLED True Black (Midnight)</option>
+            <option value="nord">Forest Nord (Cool Slate)</option>
+            <option value="cyber">Cyber Neon (Vibrant)</option>
+            <option value="sunset">Sunset Warm (Warm Dark)</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">Accent Highlight Color</label>
+          <div class="palette-row">
+            <div class="palette-swatch active" data-color="#ff4500" style="background:#ff4500;" title="Reddit Orange"></div>
+            <div class="palette-swatch" data-color="#0ea5e9" style="background:#0ea5e9;" title="Sky Blue"></div>
+            <div class="palette-swatch" data-color="#10b981" style="background:#10b981;" title="Emerald Green"></div>
+            <div class="palette-swatch" data-color="#8b5cf6" style="background:#8b5cf6;" title="Royal Purple"></div>
+            <div class="palette-swatch" data-color="#f43f5e" style="background:#f43f5e;" title="Rose Red"></div>
+            <div class="palette-swatch" data-color="#f59e0b" style="background:#f59e0b;" title="Amber Gold"></div>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">Display Density</label>
+          <select class="input-control" id="densitySelect">
+            <option value="compact">Compact (High density, smaller padding)</option>
+            <option value="balanced" selected>Balanced (Standard Reddit style)</option>
+            <option value="spacious">Spacious (Relaxed reader mode)</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <label class="filter-label">Typography / Font</label>
+          <select class="input-control" id="fontSelect">
+            <option value="sans">Modern Sans (Inter style)</option>
+            <option value="system">Native System UI</option>
+            <option value="serif">Editorial Serif</option>
+            <option value="mono">Technical Monospace</option>
+          </select>
+        </div>
+
+        <div style="font-size:12px;color:var(--text-muted);margin-top:10px;">
+          Preferences are automatically saved to your browser's local storage and persist across sessions.
+        </div>
+
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-primary" onclick="document.getElementById('settingsModal').classList.remove('active')">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Core Application Script -->
+  <script src="app.js"></script>
+</body>
+</html>
