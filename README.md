@@ -39,7 +39,7 @@ A standalone, 100% free, zero-dependency, fully customizable client-side reader 
 ## How to Use
 
 ### Option 1: Direct File Open (Offline & Zero-Install)
-Open `index.html` directly in Google Chrome, Microsoft Edge, Mozilla Firefox, or Safari, then drag and drop your `.jsonl`, `.ndjson`, or `.json` files into the sidebar dropzone.
+Open `index.html` and other ("app.js server.js and style.css" in one folder including index.html) directly in Google Chrome, Microsoft Edge, Mozilla Firefox, or Safari, then drag and drop your `.jsonl`, `.ndjson`, or `.json` files into the sidebar dropzone.
 
 ### Option 2: Local HTTP Server
 Run with Node.js:
