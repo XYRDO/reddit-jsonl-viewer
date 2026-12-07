@@ -48,6 +48,15 @@ node server.js
 ```
 Then open `http://localhost:8085/` in your browser.
 
+### Option 3: Standalone Windows Desktop App & Installer (`.exe`)
+Download and run [`dist/RedditJsonlViewer-Setup.exe`](dist/RedditJsonlViewer-Setup.exe) (or portable [`dist/RedditJsonlViewer.exe`](dist/RedditJsonlViewer.exe)):
+- Installs per-user with no admin privileges required (`%LocalAppData%\RedditJsonlViewer`).
+- Includes Desktop & Start Menu shortcuts, an uninstaller (`--uninstall` or Windows Settings → Apps), and embeds all web assets directly inside the executable.
+- To rebuild from source on Windows:
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build.ps1
+```
+
 ---
 
 ## Disclaimer, Intended Use & Legal Notice
