@@ -160,9 +160,10 @@ a:hover {
   top: 0;
   z-index: 100;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   box-shadow: var(--shadow-sm);
 }
 
@@ -173,6 +174,8 @@ a:hover {
   font-weight: 700;
   font-size: 1.15rem;
   color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .logo-icon {
@@ -220,8 +223,9 @@ a:hover {
 
 .header-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Buttons */
@@ -239,6 +243,8 @@ a:hover {
   cursor: pointer;
   transition: all 0.2s ease;
   user-select: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .btn:hover {
   background-color: var(--bg-card-hover);
@@ -264,10 +270,12 @@ a:hover {
 /* Nav View Switcher */
 .view-tabs {
   display: flex;
+  flex-wrap: wrap;
   background-color: var(--bg-primary);
   border-radius: var(--radius-md);
   padding: 3px;
   border: 1px solid var(--border-color);
+  flex-shrink: 0;
 }
 .view-tab {
   padding: 5px 12px;
@@ -279,6 +287,7 @@ a:hover {
   border: none;
   background: transparent;
   transition: all 0.15s;
+  white-space: nowrap;
 }
 .view-tab.active {
   background-color: var(--bg-card);
