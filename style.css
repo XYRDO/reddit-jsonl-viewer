@@ -898,7 +898,7 @@ select.input-control:focus, input.input-control:focus {
 }
 
 /* Responsive */
-@media (max-width: 960px) {
+@media (max-width: 1240px) {
   .app-header {
     flex-wrap: wrap;
     padding: 10px 14px;
