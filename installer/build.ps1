@@ -21,6 +21,7 @@ try {
         /resource:index.html,index.html `
         /resource:style.css,style.css `
         /resource:app.js,app.js `
+        /resource:studio.js,studio.js `
         installer\App.cs
     if ($LASTEXITCODE -ne 0) { throw "Failed to compile RedditJsonlViewer.exe" }
 

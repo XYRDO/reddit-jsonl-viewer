@@ -9,8 +9,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Reddit JSONL Viewer Setup")]
 [assembly: AssemblyDescription("Standalone Installer for Reddit JSONL Reader & Viewer")]
 [assembly: AssemblyProduct("Reddit JSONL Viewer Installer")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace RedditJsonlViewerInstaller
 {
@@ -133,7 +133,7 @@ namespace RedditJsonlViewerInstaller
             {
                 if (key == null) return;
                 key.SetValue("DisplayName", "Reddit JSONL Viewer");
-                key.SetValue("DisplayVersion", "1.0.0");
+                key.SetValue("DisplayVersion", "1.1.0");
                 key.SetValue("InstallLocation", installDir);
                 key.SetValue("DisplayIcon", exePath);
                 key.SetValue("UninstallString", "\"" + exePath + "\" --uninstall");
@@ -211,12 +211,14 @@ namespace RedditJsonlViewerInstaller
                 Location = new Point(20, 106),
                 Size = new Size(520, 130),
                 Text =
-                    "INTENDED USE:\r\n" +
-                    "This software is intended solely as a local, offline utility for reading, organizing, archiving, and visualizing Reddit data exports (.jsonl, .ndjson, .json) that you own or have lawfully obtained for legitimate personal, educational, or research purposes.\r\n\r\n" +
+                    "CREDITS & ATTRIBUTION:\r\n" +
+                    "The Arctic Studio module and archive schema support (_meta, 2023-04+ / 2023-11+ / 2026-10) are built around the open-source Project Arctic Shift API and documentation created by ArthurHeitmann (github.com/ArthurHeitmann/arctic_shift | arctic-shift.photon-reddit.com). Not officially affiliated with ArthurHeitmann or Reddit Inc.\r\n\r\n" +
+                    "INTENDED USE & API ETIQUETTE:\r\n" +
+                    "Intended solely as a local utility for reading, organizing, archiving, and researching user-owned Reddit data exports or lawfully accessible public archives. Do not flood or automate bulk scraping against the free rate-limited Arctic Shift API.\r\n\r\n" +
                     "LEGAL COMPLIANCE & PROHIBITED CONDUCT:\r\n" +
-                    "This tool must NOT be used for any unlawful purpose or criminal offence, including unauthorized scraping, circumvention of access controls, harassment, stalking, cyberbullying, intimidation, doxxing, defamation, identity theft, fraud, or violation of data privacy laws. You are solely responsible for complying with all applicable laws and Reddit's Terms of Service.\r\n\r\n" +
+                    "This tool must NOT be used for any unlawful purpose or criminal offence, including unauthorized scraping, circumvention of access controls, harassment, stalking, cyberbullying, intimidation, doxxing, defamation, identity theft, fraud, or violation of privacy/data-protection laws.\r\n\r\n" +
                     "NO WARRANTY:\r\n" +
-                    "Provided \"AS IS\" without warranty of any kind. All parsing runs locally on your device."
+                    "Provided \"AS IS\" without warranty of any kind. All local file parsing runs entirely on your device."
             };
 
             _acceptCheck = new CheckBox

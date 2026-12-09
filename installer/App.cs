@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Reddit JSONL Viewer")]
 [assembly: AssemblyDescription("Standalone offline reader and viewer for Reddit JSONL/JSON exports")]
 [assembly: AssemblyProduct("Reddit JSONL Viewer")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace RedditJsonlViewer
 {
@@ -31,12 +31,18 @@ namespace RedditJsonlViewer
             { "/", "text/html; charset=utf-8" },
             { "/index.html", "text/html; charset=utf-8" },
             { "/style.css", "text/css; charset=utf-8" },
-            { "/app.js", "application/javascript; charset=utf-8" }
+            { "/app.js", "application/javascript; charset=utf-8" },
+            { "/studio.js", "application/javascript; charset=utf-8" }
         };
 
         [STAThread]
         static void Main(string[] args)
         {
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+            }
+            catch { }
             if (args != null && args.Length > 0 && string.Equals(args[0], "--uninstall", StringComparison.OrdinalIgnoreCase))
             {
                 RunUninstall();
@@ -108,6 +114,11 @@ namespace RedditJsonlViewer
             try
             {
                 string reqPath = ctx.Request.Url.AbsolutePath;
+                if (string.Equals(reqPath, "/api/arctic-proxy", StringComparison.OrdinalIgnoreCase))
+                {
+                    HandleArcticProxy(ctx);
+                    return;
+                }
                 if (string.IsNullOrEmpty(reqPath) || reqPath == "/")
                 {
                     reqPath = "/index.html";
@@ -146,6 +157,70 @@ namespace RedditJsonlViewer
 
                     ctx.Response.ContentLength64 = read;
                     ctx.Response.OutputStream.Write(buffer, 0, read);
+                    ctx.Response.Close();
+                }
+            }
+            catch
+            {
+                try { ctx.Response.Abort(); } catch { }
+            }
+        }
+
+        private static void HandleArcticProxy(HttpListenerContext ctx)
+        {
+            try
+            {
+                string apiPath = ctx.Request.QueryString["path"] ?? "";
+                if (!apiPath.StartsWith("/api/", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] errBytes = Encoding.UTF8.GetBytes("{\"error\":\"Invalid API path\"}");
+                    ctx.Response.StatusCode = 400;
+                    ctx.Response.ContentType = "application/json";
+                    ctx.Response.OutputStream.Write(errBytes, 0, errBytes.Length);
+                    ctx.Response.Close();
+                    return;
+                }
+
+                string targetUrl = "https://arctic-shift.photon-reddit.com" + apiPath;
+                var req = (HttpWebRequest)WebRequest.Create(targetUrl);
+                req.Method = "GET";
+                req.Accept = "application/json";
+                req.UserAgent = "RedditJsonlViewer-Desktop/1.1";
+                req.Timeout = 15000;
+
+                HttpWebResponse upstream = null;
+                try
+                {
+                    upstream = (HttpWebResponse)req.GetResponse();
+                }
+                catch (WebException wex)
+                {
+                    upstream = wex.Response as HttpWebResponse;
+                    if (upstream == null)
+                    {
+                        byte[] errBytes = Encoding.UTF8.GetBytes("{\"error\":\"" + wex.Message.Replace("\"", "'") + "\"}");
+                        ctx.Response.StatusCode = 502;
+                        ctx.Response.ContentType = "application/json";
+                        ctx.Response.OutputStream.Write(errBytes, 0, errBytes.Length);
+                        ctx.Response.Close();
+                        return;
+                    }
+                }
+
+                using (upstream)
+                using (Stream respStream = upstream.GetResponseStream())
+                {
+                    ctx.Response.StatusCode = (int)upstream.StatusCode;
+                    ctx.Response.ContentType = upstream.ContentType ?? "application/json";
+                    string resetHeader = upstream.Headers["X-RateLimit-Reset"];
+                    if (!string.IsNullOrEmpty(resetHeader))
+                    {
+                        ctx.Response.Headers["X-RateLimit-Reset"] = resetHeader;
+                    }
+                    if (respStream != null)
+                    {
+                        respStream.CopyTo(ctx.Response.OutputStream);
+                    }
                     ctx.Response.Close();
                 }
             }

@@ -30,6 +30,8 @@
       <button class="view-tab" data-view="analytics" title="Subreddit & Karma analytics (4)">📊 Analytics</button>
     </div>
 
+    <button class="btn btn-studio" id="openStudioBtn" data-view="studio" title="Open Arctic Shift Archive & API Studio (5)">✨ Arctic Studio</button>
+
     <div class="header-actions">
       <button class="btn btn-sm" id="openPasteBtn" title="Paste raw JSON or JSONL text">📋 Paste</button>
       <button class="btn btn-sm" id="exportJsonBtn" title="Export filtered records as JSON">Export JSON</button>
@@ -252,25 +254,33 @@
   <div class="modal-overlay" id="disclaimerModal">
     <div class="modal-box modal-lg">
       <div class="modal-header">
-        <h3 style="font-size:16px;font-weight:700;">⚖️ Disclaimer, Intended Use &amp; Legal Notice</h3>
+        <h3 style="font-size:16px;font-weight:700;">⚖️ Disclaimer, Credits, Intended Use &amp; Legal Notice</h3>
         <button class="btn btn-sm btn-icon" onclick="closeModal('disclaimerModal')">✕</button>
       </div>
       <div class="modal-body">
         <div class="legal-notice-box">
           <div>
-            <h4>Intended Use</h4>
-            <p>This software is intended solely as a <strong>local, offline utility</strong> for reading, organizing, archiving, and visualizing Reddit data exports (<code>.jsonl</code>, <code>.ndjson</code>, <code>.json</code>) that you own, have exported from your own account, or have lawfully obtained from publicly available archives for legitimate personal, educational, or research purposes.</p>
+            <h4>Credits &amp; Attribution</h4>
+            <p>The <strong>Arctic Studio</strong> query integration, dump schema support (<code>_meta</code> retrieval markers, <code>2023-04+</code> / <code>2023-11+</code> / <code>2026-10</code> formats), and archive workflows are built around the open-source <strong>Project Arctic Shift</strong> specification and public community API created by <a href="https://github.com/ArthurHeitmann/arctic_shift" target="_blank" rel="noopener">ArthurHeitmann (arctic_shift)</a> and hosted at <a href="https://arctic-shift.photon-reddit.com/" target="_blank" rel="noopener">arctic-shift.photon-reddit.com</a>. This viewer is an independent client-side interface and is not officially affiliated with or endorsed by ArthurHeitmann or Reddit Inc.</p>
+          </div>
+          <div>
+            <h4>Intended Use &amp; API Etiquette</h4>
+            <ul>
+              <li><strong>Local &amp; Research Utility:</strong> Intended solely as a local, offline reader and lightweight research/moderation tool for inspecting user-owned Reddit data exports or lawfully accessible public archives.</li>
+              <li><strong>Respect Free Community Infrastructure:</strong> The Arctic Shift API is a free, rate-limited community service with <em>no uptime, completeness, or performance guarantees</em>. Do not run automated scrapers, floods, or high-volume crawls against the API—for large-scale analysis, use official compressed dumps instead.</li>
+            </ul>
           </div>
           <div>
             <h4>Legal Compliance &amp; Prohibited Conduct</h4>
             <ul>
-              <li><strong>No Unlawful or Criminal Use:</strong> This tool must <strong>not</strong> be used for any unlawful purpose or criminal offence, including unauthorized scraping or circumvention of access controls, harassment, stalking, cyberbullying, intimidation, doxxing, defamation, identity theft, fraud, or violation of data protection and privacy laws.</li>
-              <li><strong>User Responsibility:</strong> You are solely responsible for how you obtain, store, process, and use any dataset loaded into this viewer, and for complying with all applicable local, state, national, and international laws as well as Reddit's Terms of Service.</li>
+              <li><strong>No Unlawful or Criminal Use:</strong> This tool must <strong>not</strong> be used for any unlawful purpose or criminal offence, including unauthorized scraping or circumvention of access controls, harassment, stalking, cyberbullying, intimidation, doxxing, defamation, identity theft, fraud, or violation of data protection and privacy laws (GDPR, CCPA, etc.).</li>
+              <li><strong>Data Removal Requests:</strong> To check or request removal of your Reddit data from public archives, use the official <a href="https://docs.google.com/forms/d/e/1FAIpQLSfzkmE8Bg6K_xii7aRm66ljzvo2tR59lTsdJ99acW4WX786Vw/viewform?usp=sf_link" target="_blank" rel="noopener">Arctic Shift Removal Form</a>, <a href="https://docs.google.com/forms/d/1JSYY0HbudmYYjnZaAMgf2y_GDFgHzZTolK6Yqaz6_kQ" target="_blank" rel="noopener">Pushshift</a>, or <a href="https://removals.pullpush.io/" target="_blank" rel="noopener">PullPush</a>.</li>
+              <li><strong>User Responsibility:</strong> You are solely responsible for how you obtain, store, process, and use any dataset loaded into this viewer.</li>
             </ul>
           </div>
           <div>
             <h4>No Warranty &amp; Limitation of Liability</h4>
-            <p>This software is provided <strong>"AS IS"</strong>, without warranty of any kind, express or implied. All file parsing runs locally in your browser; nothing is transmitted to or stored on any third-party server by this viewer.</p>
+            <p>This software is provided <strong>"AS IS"</strong>, without warranty of any kind, express or implied. Local file parsing runs 100% client-side in your browser; API queries are only sent when explicitly triggered by you inside Arctic Studio or Live Reddit Fetch.</p>
           </div>
         </div>
       </div>
@@ -343,7 +353,8 @@
     </div>
   </div>
 
-  <!-- Core Application Script -->
+  <!-- Core Application Scripts -->
   <script src="app.js"></script>
+  <script src="studio.js"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@
 const state = {
   posts: [],
   comments: [],
-  activeView: 'threaded', // 'threaded', 'posts', 'comments', 'analytics'
+  activeView: 'threaded', // 'threaded', 'posts', 'comments', 'analytics', 'studio'
   searchQuery: '',
   selectedSubreddit: 'all',
   selectedAuthor: 'all',
@@ -16,6 +16,8 @@ const state = {
   filterOnlyMedia: false,
   filterOnlyOp: false,
   sortBy: 'date-desc', // 'date-desc', 'date-asc', 'score-desc', 'score-asc', 'comments-desc'
+  currentPage: 1,
+  pageSize: 40,
   inspectedJsonString: '',
   prefs: {
     theme: 'dark',
@@ -82,6 +84,7 @@ function bindEvents() {
   // Search
   el.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value.trim().toLowerCase();
+    state.currentPage = 1;
     render();
   });
 
@@ -90,9 +93,15 @@ function bindEvents() {
     tab.addEventListener('click', () => switchView(tab.dataset.view));
   });
 
+  const openStudioBtn = document.getElementById('openStudioBtn');
+  if (openStudioBtn) {
+    openStudioBtn.addEventListener('click', () => switchView('studio'));
+  }
+
   // Filters & Sorting
   el.subredditSelect.addEventListener('change', (e) => {
     state.selectedSubreddit = e.target.value;
+    state.currentPage = 1;
     updateSubredditChips();
     render();
   });
@@ -100,33 +109,39 @@ function bindEvents() {
   if (el.authorSelect) {
     el.authorSelect.addEventListener('change', (e) => {
       state.selectedAuthor = e.target.value;
+      state.currentPage = 1;
       render();
     });
   }
 
   el.flairSelect.addEventListener('change', (e) => {
     state.selectedFlair = e.target.value;
+    state.currentPage = 1;
     render();
   });
 
   el.sortSelect.addEventListener('change', (e) => {
     state.sortBy = e.target.value;
+    state.currentPage = 1;
     render();
   });
 
   el.minScoreInput.addEventListener('input', (e) => {
     state.minScore = parseInt(e.target.value, 10);
+    state.currentPage = 1;
     el.minScoreVal.textContent = state.minScore <= 0 ? 'Any' : '≥ ' + state.minScore;
     render();
   });
 
   el.filterOnlyMedia.addEventListener('change', (e) => {
     state.filterOnlyMedia = e.target.checked;
+    state.currentPage = 1;
     render();
   });
 
   el.filterOnlyOp.addEventListener('change', (e) => {
     state.filterOnlyOp = e.target.checked;
+    state.currentPage = 1;
     render();
   });
 
@@ -284,13 +299,17 @@ function bindEvents() {
       else if (e.key === '2') switchView('posts');
       else if (e.key === '3') switchView('comments');
       else if (e.key === '4') switchView('analytics');
+      else if (e.key === '5') switchView('studio');
     }
   });
 }
 
 function switchView(viewName) {
   el.viewTabs.forEach(t => t.classList.toggle('active', t.dataset.view === viewName));
+  const openStudioBtn = document.getElementById('openStudioBtn');
+  if (openStudioBtn) openStudioBtn.classList.toggle('active', viewName === 'studio');
   state.activeView = viewName;
+  state.currentPage = 1;
   render();
 }
 
@@ -400,6 +419,12 @@ function extractFromAnyJson(node, posts, comments) {
   // Reddit API Listing wrapper
   if (node.kind === 'Listing' && node.data && Array.isArray(node.data.children)) {
     node.data.children.forEach(child => extractFromAnyJson(child, posts, comments));
+    return;
+  }
+
+  // Arctic Shift API response wrapper ({ data: [...] })
+  if (!node.kind && Array.isArray(node.data)) {
+    node.data.forEach(item => extractFromAnyJson(item, posts, comments));
     return;
   }
 
@@ -607,6 +632,13 @@ function updateStats() {
 
 // Rendering Core
 function render() {
+  if (state.activeView === 'studio') {
+    if (typeof window.renderArcticStudio === 'function') {
+      window.renderArcticStudio();
+    }
+    return;
+  }
+
   if (state.posts.length === 0 && state.comments.length === 0) {
     el.appMain.innerHTML = renderEmptyStateHtml();
     bindWelcomeEvents();
@@ -739,16 +771,22 @@ function renderThreadedView(posts, comments) {
     return;
   }
 
+  const totalPages = Math.max(1, Math.ceil(threadCards.length / state.pageSize));
+  if (state.currentPage > totalPages) state.currentPage = totalPages;
+  const startIdx = (state.currentPage - 1) * state.pageSize;
+  const pageCards = threadCards.slice(startIdx, startIdx + state.pageSize);
+
   el.appMain.innerHTML = `
     <div class="filter-summary-bar">
-      <span>Showing <strong>${threadCards.length}</strong> threaded conversations (${posts.length} posts, ${comments.length} comments)</span>
+      <span>Showing <strong>${startIdx + 1}-${Math.min(startIdx + state.pageSize, threadCards.length)}</strong> of <strong>${threadCards.length}</strong> threads (${posts.length} posts, ${comments.length} comments)</span>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-sm" onclick="toggleGlobalThreads(false)">Expand All</button>
         <button class="btn btn-sm" onclick="toggleGlobalThreads(true)">Collapse All</button>
         <span>${state.selectedSubreddit !== 'all' ? 'r/' + escapeHtml(state.selectedSubreddit) : 'All subreddits'}</span>
       </div>
     </div>
-    <div class="feed-container">${threadCards.join('')}</div>
+    <div class="feed-container">${pageCards.join('')}</div>
+    ${renderPaginationBarHtml(state.currentPage, totalPages)}
   `;
 }
 
@@ -797,11 +835,21 @@ function renderPostCardHtml(post, commentTree, isExternal) {
   const postKey = escapeHtml(post.id || post.name || '');
 
   let mediaHtml = '';
-  if (post.media_metadata) {
+  if (post.is_gallery && post.gallery_data && post.media_metadata) {
+    mediaHtml = renderGalleryHtml(post.gallery_data, post.media_metadata);
+  } else if (post.media_metadata) {
     mediaHtml = renderMediaMetadataHtml(post.media_metadata);
+  } else if (post.secure_media?.reddit_video || post.media?.reddit_video) {
+    mediaHtml = renderVideoHtml(post.secure_media?.reddit_video || post.media?.reddit_video);
   } else if (post.url && post.url.match(/\.(jpg|jpeg|png|gif|webp)(\?.*)?$/i)) {
     mediaHtml = `<div class="media-container"><div class="media-img-wrapper" onclick="openLightbox('${escapeHtml(post.url)}')"><img src="${escapeHtml(post.url)}" loading="lazy" alt="Post media"/></div></div>`;
   }
+
+  const crosspostHtml = Array.isArray(post.crosspost_parent_list) && post.crosspost_parent_list.length > 0
+    ? renderCrosspostHtml(post.crosspost_parent_list[0])
+    : '';
+  const pollHtml = post.poll_data ? renderPollHtml(post.poll_data) : '';
+  const metaPillsHtml = renderMetaPillsHtml(post);
 
   const selftextHtml = post.selftext ? `<div class="card-body">${renderMarkdown(post.selftext)}</div>` : '';
 
@@ -832,6 +880,7 @@ function renderPostCardHtml(post, commentTree, isExternal) {
         ${isExternal ? '<span class="tag-badge" title="Imported from comment context">Referenced Post</span>' : ''}
         ${post.over_18 ? '<span class="nsfw-badge">NSFW</span>' : ''}
         ${flair ? `<span class="flair-badge" style="${post.link_flair_background_color ? 'background-color:' + post.link_flair_background_color + ';' : ''}">${escapeHtml(flair)}</span>` : ''}
+        ${metaPillsHtml}
       </div>
 
       <h2 class="post-title">
@@ -840,6 +889,8 @@ function renderPostCardHtml(post, commentTree, isExternal) {
 
       ${selftextHtml}
       ${mediaHtml}
+      ${crosspostHtml}
+      ${pollHtml}
 
       <div class="card-actions">
         ${score !== null ? `<div class="action-item">▲ <strong>${score}</strong> score</div>` : ''}
@@ -896,6 +947,7 @@ function renderCommentTreeNodeHtml(node, depth, postAuthor) {
             <span>▲ ${score}</span>
             <span>•</span>
             <span>${dateFormatted}</span>
+            ${renderMetaPillsHtml(comment)}
             ${parentNotice}
             ${comment.parent_id?.startsWith('t1_') ? `
               <button class="btn btn-sm" style="padding:1px 5px;font-size:10.5px;" onclick="jumpToComment('${escapeHtml(comment.parent_id.replace('t1_', ''))}')">
@@ -1040,6 +1092,115 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+// Rich Schema Helpers (Galleries, Crossposts, Polls, Videos, _meta)
+function renderMetaPillsHtml(item) {
+  const pills = [];
+  if (item.stickied) pills.push('<span class="meta-pill">📌 Pinned</span>');
+  if (item.locked) pills.push('<span class="meta-pill warn">🔒 Locked</span>');
+  if (item.spoiler) pills.push('<span class="meta-pill warn">⚠️ Spoiler</span>');
+  if (item.distinguished === 'moderator') pills.push('<span class="meta-pill">🛡️ Mod</span>');
+  else if (item.distinguished === 'admin') pills.push('<span class="meta-pill danger">⭐ Admin</span>');
+  if (item.removed_by_category) pills.push(`<span class="meta-pill danger">🚫 ${escapeHtml(item.removed_by_category)}</span>`);
+
+  const m = item._meta;
+  if (m && typeof m === 'object') {
+    const tip = m.retrieved_2nd_on ? `2nd archive capture: ${formatDate(m.retrieved_2nd_on)}` : 'Archive metadata';
+    if (m.is_edited) pills.push(`<span class="meta-pill" title="${escapeHtml(tip)}">✏️ Edited</span>`);
+    if (m.was_deleted_later) pills.push(`<span class="meta-pill danger" title="${escapeHtml(tip)}">🗑️ Deleted Later</span>`);
+    if (m.was_initially_deleted) pills.push(`<span class="meta-pill" title="${escapeHtml(tip)}">♻️ Restored</span>`);
+    if (m.removal_type) pills.push(`<span class="meta-pill warn" title="${escapeHtml(tip)}">Removal: ${escapeHtml(m.removal_type)}</span>`);
+  }
+  return pills.join(' ');
+}
+
+function renderGalleryHtml(galleryData, mediaMetadata) {
+  if (!galleryData || !Array.isArray(galleryData.items) || !mediaMetadata) return '';
+  const imgs = [];
+  galleryData.items.forEach(entry => {
+    const meta = mediaMetadata[entry.media_id];
+    if (!meta) return;
+    const rawUrl = meta.s?.u || meta.s?.gif || (meta.p && meta.p[meta.p.length - 1]?.u);
+    if (!rawUrl) return;
+    const cleanUrl = unescapeHtmlUrl(rawUrl);
+    const caption = entry.caption ? `<div style="padding:4px 8px;font-size:11px;color:var(--text-secondary);">${escapeHtml(entry.caption)}</div>` : '';
+    imgs.push(`
+      <div class="media-img-wrapper" onclick="openLightbox('${escapeHtml(cleanUrl)}')">
+        <img src="${escapeHtml(cleanUrl)}" loading="lazy" alt="Gallery Image" />
+        ${caption}
+      </div>
+    `);
+  });
+  return imgs.length ? `<div class="gallery-grid">${imgs.join('')}</div>` : '';
+}
+
+function renderCrosspostHtml(parent) {
+  if (!parent || typeof parent !== 'object') return '';
+  const permalink = parent.permalink ? `https://www.reddit.com${parent.permalink}` : '#';
+  const bodyPreview = parent.selftext ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:6px;">${renderMarkdown(parent.selftext.slice(0, 400) + (parent.selftext.length > 400 ? '...' : ''))}</div>` : '';
+  return `
+    <div class="crosspost-box">
+      <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">
+        🔀 Crossposted from <strong>r/${escapeHtml(parent.subreddit || 'unknown')}</strong> by u/${escapeHtml(parent.author || '[deleted]')} • ▲ ${parent.score || 0}
+      </div>
+      <div style="font-weight:700;font-size:13px;">
+        <a href="${escapeHtml(permalink)}" target="_blank" rel="noopener">${escapeHtml(parent.title || 'Crossposted Thread')}</a>
+      </div>
+      ${bodyPreview}
+    </div>
+  `;
+}
+
+function renderPollHtml(poll) {
+  if (!poll || !Array.isArray(poll.options)) return '';
+  const totalVotes = poll.total_vote_count || poll.options.reduce((sum, o) => sum + (o.vote_count || 0), 0) || 1;
+  const rows = poll.options.map(opt => {
+    const votes = opt.vote_count || 0;
+    const pct = Math.round((votes / totalVotes) * 100);
+    return `
+      <div class="bar-row" style="margin-bottom:4px;">
+        <div class="bar-label" style="width:180px;" title="${escapeHtml(opt.text)}">${escapeHtml(opt.text)}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+        <div class="bar-val" style="width:70px;">${votes} (${pct}%)</div>
+      </div>
+    `;
+  }).join('');
+  return `
+    <div class="poll-box">
+      <div style="font-size:12px;font-weight:700;">📊 Poll (${poll.total_vote_count || 0} votes)</div>
+      ${rows}
+    </div>
+  `;
+}
+
+function renderVideoHtml(video) {
+  if (!video || !video.fallback_url) return '';
+  const url = unescapeHtmlUrl(video.fallback_url);
+  return `
+    <div class="media-container">
+      <div class="media-img-wrapper">
+        <video controls preload="metadata" src="${escapeHtml(url)}"></video>
+      </div>
+    </div>
+  `;
+}
+
+function renderPaginationBarHtml(page, totalPages) {
+  if (totalPages <= 1) return '';
+  return `
+    <div class="pagination-bar">
+      <button class="btn btn-sm" ${page <= 1 ? 'disabled' : ''} onclick="goToPage(${page - 1})">← Prev</button>
+      <span style="font-size:12.5px;color:var(--text-secondary);">Page <strong>${page}</strong> of <strong>${totalPages}</strong></span>
+      <button class="btn btn-sm" ${page >= totalPages ? 'disabled' : ''} onclick="goToPage(${page + 1})">Next →</button>
+    </div>
+  `;
+}
+
+function goToPage(page) {
+  state.currentPage = Math.max(1, page);
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
 // Posts Only View
 function renderPostsOnly(posts) {
   if (posts.length === 0) {
@@ -1047,13 +1208,19 @@ function renderPostsOnly(posts) {
     return;
   }
 
-  const cardsHtml = posts.map(post => renderPostCardHtml(post, null, false)).join('');
+  const totalPages = Math.max(1, Math.ceil(posts.length / state.pageSize));
+  if (state.currentPage > totalPages) state.currentPage = totalPages;
+  const startIdx = (state.currentPage - 1) * state.pageSize;
+  const pagePosts = posts.slice(startIdx, startIdx + state.pageSize);
+
+  const cardsHtml = pagePosts.map(post => renderPostCardHtml(post, null, false)).join('');
   el.appMain.innerHTML = `
     <div class="filter-summary-bar">
-      <span>Showing <strong>${posts.length}</strong> posts</span>
+      <span>Showing <strong>${startIdx + 1}-${Math.min(startIdx + state.pageSize, posts.length)}</strong> of <strong>${posts.length}</strong> posts</span>
       <span>${state.selectedSubreddit !== 'all' ? 'r/' + escapeHtml(state.selectedSubreddit) : 'All subreddits'}</span>
     </div>
     <div class="feed-container">${cardsHtml}</div>
+    ${renderPaginationBarHtml(state.currentPage, totalPages)}
   `;
 }
 
@@ -1064,7 +1231,12 @@ function renderCommentsOnly(comments) {
     return;
   }
 
-  const cardsHtml = comments.map(c => {
+  const totalPages = Math.max(1, Math.ceil(comments.length / state.pageSize));
+  if (state.currentPage > totalPages) state.currentPage = totalPages;
+  const startIdx = (state.currentPage - 1) * state.pageSize;
+  const pageComments = comments.slice(startIdx, startIdx + state.pageSize);
+
+  const cardsHtml = pageComments.map(c => {
     const author = c.author || '[deleted]';
     const sub = c.subreddit || 'unknown';
     const permalink = c.permalink ? `https://www.reddit.com${c.permalink}` : '#';
@@ -1096,6 +1268,7 @@ function renderCommentsOnly(comments) {
           <span>${dateFormatted}</span>
           ${c.is_submitter ? '<span class="op-badge">OP</span>' : ''}
           ${c.depth !== undefined ? `<span class="tag-badge">Depth ${c.depth}</span>` : ''}
+          ${renderMetaPillsHtml(c)}
         </div>
 
         <div class="card-body">
@@ -1114,10 +1287,11 @@ function renderCommentsOnly(comments) {
 
   el.appMain.innerHTML = `
     <div class="filter-summary-bar">
-      <span>Showing <strong>${comments.length}</strong> comments</span>
+      <span>Showing <strong>${startIdx + 1}-${Math.min(startIdx + state.pageSize, comments.length)}</strong> of <strong>${comments.length}</strong> comments</span>
       <span>${state.selectedSubreddit !== 'all' ? 'r/' + escapeHtml(state.selectedSubreddit) : 'All subreddits'}</span>
     </div>
     <div class="feed-container">${cardsHtml}</div>
+    ${renderPaginationBarHtml(state.currentPage, totalPages)}
   `;
 }
 
